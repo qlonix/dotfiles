@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"\>
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>jp.qlo.get-location</string>
+    <key>CFBundleName</key>
+    <string>get_location</string>
+    <key>CFBundleExecutable</key>
+    <string>get_location</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>NSLocationUsageDescription</key>
+    <string>tmuxの天気表示に現在地を使います</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>tmuxの天気表示に現在地を使います</string>
+</dict>
+</plist>

@@ -12,6 +12,19 @@ if [[ "$(uname -s)" == Darwin ]]; then
           "$scripts_dir/build_get_location.sh" -nt "$binary" ]]; then
         "$scripts_dir/build_get_location.sh" >> /tmp/tmux_bootstrap.log 2>&1
     fi
+elif [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
+    # GeoClue needs an agent in the user session for where-am-i.
+    for agent in /usr/lib/geoclue-2.0/demos/agent \
+                 /usr/libexec/geoclue-2.0/demos/agent \
+                 /usr/local/lib/geoclue-2.0/demos/agent \
+                 /usr/local/libexec/geoclue-2.0/demos/agent; do
+        if [[ -f "$agent" && -x "$agent" ]]; then
+            if ! pgrep -f "^${agent}$" >/dev/null; then
+                nohup "$agent" </dev/null >> /tmp/tmux_geoclue_agent.log 2>&1 &
+            fi
+            break
+        fi
+    done
 fi
 
 # Restart the daemon to pick up code changes. The pattern is anchored

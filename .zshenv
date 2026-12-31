@@ -1,33 +1,20 @@
-## PATH
-PATH=$HOME/bin:$HOME/usr/local/bin:$PATH:/sbin
+# 共通設定、OS 別設定の順に読み込み、最後に .local でマシン固有の設定を上書きする。
+_dotfiles_dir="${${(%):-%x}:A:h}"
+case "$(uname -s)" in
+    Darwin) _dotfiles_os=darwin ;;
+    Linux) _dotfiles_os=linux ;;
+    FreeBSD) _dotfiles_os=freebsd ;;
+    *) _dotfiles_os= ;;
+esac
 
-## rbenv
-#if [ -d $HOME/.rbenv ]; then
-#	PATH=$HOME/.rbenv/bin:$PATH
-#	eval "$(rbenv init -)"
-#fi
-
-export PATH
-
-## EDITOR
-if [ -x /usr/local/bin/vim ]; then
-	EDITOR=/usr/local/bin/vim
-else
-	EDITOR=vi
+if [[ -f "$_dotfiles_dir/zsh/env-common.zsh" ]]; then
+    source "$_dotfiles_dir/zsh/env-common.zsh"
 fi
-export EDITOR
+if [[ -n "$_dotfiles_os" && -f "$_dotfiles_dir/zsh/env-$_dotfiles_os.zsh" ]]; then
+    source "$_dotfiles_dir/zsh/env-$_dotfiles_os.zsh"
+fi
 
-## LANG
-export LANG=ja_JP.UTF-8
-
-## LISTMAX
-export LISTMAX=0
-
-## cpanm
-export PERL_CPANM_OPT="--local-lib=~/extlib"
-export PERL5LIB="$HOME/extlib/lib/perl5:$HOME/extlib/lib/perl5/i386-freebsd-64int:$PERL5LIB"
-export PERL5LIB="$HOME/perl5/lib/perl5:$PERL5LIB";
-export PERL_LOCAL_LIB_ROOT="$HOME/perl5:$PERL_LOCAL_LIB_ROOT";
-export PERL_MB_OPT="--install_base "$HOME/perl5"";
-export PERL_MM_OPT="INSTALL_BASE=$HOME/perl5";
-export PATH="$HOME/perl5/bin:$PATH";
+if [[ -f "$HOME/.zshenv.local" ]]; then
+    source "$HOME/.zshenv.local"
+fi
+unset _dotfiles_dir _dotfiles_os

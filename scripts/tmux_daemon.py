@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -28,6 +30,8 @@ EMOJI_MAPPING = {
     "❄": "⛄"
 }
 
+GEOCLUE_MAX_ACCURACY_M = 5000
+LAST_COORDS_MAX_AGE_S = 10800
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
 def _is_number(s):
@@ -50,6 +54,75 @@ def _coords_from_helper():
             pass
     return None
 
+def _known_places_path():
+    config = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    return os.path.join(config, "tmux_daemon", "known_places.json")
+
+def _visible_bssids():
+    try:
+        if shutil.which("nmcli"):
+            out = subprocess.run(["nmcli", "-t", "-f", "BSSID", "dev", "wifi", "list", "--rescan", "no"],
+                                 capture_output=True, text=True, timeout=10)
+            if out.returncode == 0:
+                return {line.strip().replace(r"\:", ":").upper()
+                        for line in out.stdout.splitlines() if line.strip()}
+    except Exception:
+        pass
+    return set()
+
+def _coords_from_known_places():
+    # Match locally so private AP locations needn't be published to a positioning database.
+    try:
+        with open(_known_places_path(), encoding="utf-8") as f:
+            places = json.load(f)
+    except Exception:
+        return None
+    if not isinstance(places, list):
+        return None
+
+    visible = None
+    for place in places:
+        if not isinstance(place, dict):
+            continue
+        coords = place.get("coords")
+        bssids = place.get("bssids")
+        if not isinstance(coords, str) or not isinstance(bssids, list):
+            continue
+        try:
+            lat, lon = map(float, coords.split(","))
+        except ValueError:
+            continue
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            continue
+        for bssid in bssids:
+            if not isinstance(bssid, str) or not bssid:
+                continue
+            if visible is None:
+                visible = _visible_bssids()
+                if not visible:
+                    return None
+            if bssid.upper() in visible:
+                return coords
+    return None
+
+def _parse_where_am_i(text):
+    values = {}
+    for line in text.splitlines():
+        key, _, val = line.partition(":")
+        fields = val.split()
+        if fields:
+            values[key.strip()] = fields[0].rstrip("°")
+    try:
+        lat = float(values["Latitude"])
+        lon = float(values["Longitude"])
+        accuracy = float(values["Accuracy"])
+    except (KeyError, ValueError):
+        return None
+    # GeoClue's coarse IP fixes can point to a different city.
+    if 0 <= accuracy <= GEOCLUE_MAX_ACCURACY_M and -90 <= lat <= 90 and -180 <= lon <= 180:
+        return f"{lat:.4f},{lon:.4f}"
+    return None
+
 def _coords_from_geoclue():
     """Linux / FreeBSD: GeoClue2 demo tool, if installed."""
     for cand in ("/usr/lib/geoclue-2.0/demos/where-am-i",
@@ -58,32 +131,58 @@ def _coords_from_geoclue():
                  "/usr/local/libexec/geoclue-2.0/demos/where-am-i"):
         if os.path.isfile(cand) and os.access(cand, os.X_OK):
             try:
-                out = subprocess.run([cand, "-t", "10"], capture_output=True, text=True, timeout=20)
-                lat = lon = None
-                for line in out.stdout.splitlines():
-                    if ":" not in line:
-                        continue
-                    key, val = line.split(":", 1)
-                    val = val.strip().replace("°", "").split()
-                    if not val:
-                        continue
-                    if key.strip() == "Latitude":
-                        lat = val[0]
-                    elif key.strip() == "Longitude":
-                        lon = val[0]
-                if lat and lon:
-                    return f"{float(lat):.4f},{float(lon):.4f}"
+                out = subprocess.run([cand, "-t", "15"], capture_output=True, text=True, timeout=25)
+                coords = _parse_where_am_i(out.stdout)
+                if coords:
+                    return coords
             except Exception:
                 pass
     return None
 
+def _last_coords_path():
+    cache = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    return os.path.join(cache, "tmux_daemon", "last_coords.json")
+
+def _save_last_coords(coords):
+    try:
+        path = _last_coords_path()
+        directory = os.path.dirname(path)
+        os.makedirs(directory, exist_ok=True)
+        tmp = tempfile.NamedTemporaryFile(mode="w", dir=directory, delete=False)
+        try:
+            with tmp:
+                json.dump({"coords": coords, "ts": time.time()}, tmp)
+            os.replace(tmp.name, path)
+        except Exception:
+            os.unlink(tmp.name)
+    except Exception:
+        pass
+
+def _load_last_coords():
+    try:
+        with open(_last_coords_path()) as f:
+            data = json.load(f)
+        coords = data["coords"]
+        lat, lon = map(float, coords.split(","))
+        if -90 <= lat <= 90 and -180 <= lon <= 180:
+            if 0 <= time.time() - data["ts"] <= LAST_COORDS_MAX_AGE_S:
+                return coords
+    except Exception:
+        pass
+    return None
+
 def get_coords():
     """Best-effort current location as 'lat,lon', or None (IP fallback)."""
+    coords = None
     if sys.platform == "darwin":
-        return _coords_from_helper()
-    if sys.platform.startswith("linux") or "freebsd" in sys.platform:
-        return _coords_from_geoclue()
-    return None
+        coords = _coords_from_helper()
+    elif sys.platform.startswith("linux") or "freebsd" in sys.platform:
+        coords = _coords_from_known_places() or _coords_from_geoclue()
+    if coords:
+        _save_last_coords(coords)
+        return coords
+    # Reuse a recent fix through temporary gaps in location coverage.
+    return _load_last_coords()
 
 def resolve_city_name(coords):
     """Reverse-geocode 'lat,lon' to a municipality name, or None.

@@ -1,0 +1,6 @@
+alias ls="ls -FG"
+alias la="ls -aF"
+alias ll="ls -lF"
+alias lla="ls -alF"
+alias jnethack="cocot -t UTF-8 -p EUC-JP /usr/local/bin/jnethack"
+alias dbox="/usr/local/bin/dropbox-api"
